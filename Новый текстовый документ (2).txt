@@ -1,0 +1,341 @@
+1. Файл task_manager.py (логика)
+python
+import json
+import random
+import os
+from typing import List, Dict
+
+class TaskManager:
+    def __init__(self, filename="tasks.json"):
+        self.filename = filename
+        self.tasks = self.load_tasks()
+
+    def load_tasks(self) -> List[Dict]:
+        if os.path.exists(self.filename):
+            try:
+                with open(self.filename, "r", encoding="utf-8") as f:
+                    return json.load(f)
+            except (json.JSONDecodeError, IOError):
+                return []
+        return []
+
+    def save_tasks(self):
+        with open(self.filename, "w", encoding="utf-8") as f:
+            json.dump(self.tasks, f, ensure_ascii=False, indent=4)
+
+    def add_task(self, name: str, category: str) -> bool:
+        name = name.strip()
+        if not name:
+            return False
+        self.tasks.append({"name": name, "category": category})
+        self.save_tasks()
+        return True
+
+    def delete_task(self, index: int):
+        if 0 <= index < len(self.tasks):
+            self.tasks.pop(index)
+            self.save_tasks()
+
+    def get_random_task(self) -> Dict:
+        if not self.tasks:
+            return None
+        return random.choice(self.tasks)
+
+    def get_all_tasks(self) -> List[Dict]:
+        return self.tasks
+
+    def filter_by_category(self, category: str) -> List[Dict]:
+        if category == "Все":
+            return self.tasks
+        return [t for t in self.tasks if t["category"] == category]
+2. Файл main.py (GUI приложение)
+python
+import tkinter as tk
+from tkinter import ttk, messagebox
+from task_manager import TaskManager
+
+class RandomTaskApp:
+    def __init__(self, root):
+        self.root = root
+        self.root.title("Random Task Generator")
+        self.root.geometry("600x500")
+        self.root.resizable(False, False)
+
+        self.manager = TaskManager()
+        self.history = []  # локальная история сессии
+
+        self.setup_ui()
+        self.refresh_task_list()
+
+    def setup_ui(self):
+        # Рамка добавления задачи
+        frame_add = tk.LabelFrame(self.root, text="Добавить новую задачу", padx=10, pady=10)
+        frame_add.pack(pady=10, padx=10, fill="x")
+
+        tk.Label(frame_add, text="Задача:").grid(row=0, column=0, sticky="w")
+        self.entry_task = tk.Entry(frame_add, width=40)
+        self.entry_task.grid(row=0, column=1, padx=5)
+
+        tk.Label(frame_add, text="Категория:").grid(row=0, column=2, sticky="w", padx=(10,0))
+        self.category_var = tk.StringVar(value="Работа")
+        category_menu = ttk.Combobox(frame_add, textvariable=self.category_var, values=["Учёба", "Спорт", "Работа"], state="readonly", width=15)
+        category_menu.grid(row=0, column=3, padx=5)
+
+        btn_add = tk.Button(frame_add, text="➕ Добавить", command=self.add_task)
+        btn_add.grid(row=0, column=4, padx=10)
+
+        # Рамка генерации
+        frame_gen = tk.LabelFrame(self.root, text="Генератор задач", padx=10, pady=10)
+        frame_gen.pack(pady=5, padx=10, fill="x")
+
+        self.btn_generate = tk.Button(frame_gen, text="🎲 Сгенерировать задачу", command=self.generate_task, font=("Arial", 12))
+        self.btn_generate.pack()
+
+        self.lbl_result = tk.Label(frame_gen, text="", font=("Arial", 10), fg="green")
+        self.lbl_result.pack(pady=5)
+
+        # Рамка фильтрации
+        frame_filter = tk.LabelFrame(self.root, text="Фильтрация", padx=10, pady=10)
+        frame_filter.pack(pady=5, padx=10, fill="x")
+
+        tk.Label(frame_filter, text="Фильтр по категории:").pack(side="left", padx=5)
+        self.filter_var = tk.StringVar(value="Все")
+        filter_combo = ttk.Combobox(frame_filter, textvariable=self.filter_var, values=["Все", "Учёба", "Спорт", "Работа"], state="readonly", width=15)
+        filter_combo.pack(side="left", padx=5)
+        btn_filter = tk.Button(frame_filter, text="🔍 Применить", command=self.refresh_task_list)
+        btn_filter.pack(side="left", padx=10)
+
+        # Список задач
+        frame_list = tk.LabelFrame(self.root, text="Список всех задач", padx=10, pady=10)
+        frame_list.pack(pady=5, padx=10, fill="both", expand=True)
+
+        self.tree = ttk.Treeview(frame_list, columns=("Категория",), show="tree headings", height=10)
+        self.tree.heading("#0", text="Задача")
+        self.tree.heading("Категория", text="Категория")
+        self.tree.column("#0", width=350)
+        self.tree.column("Категория", width=150)
+        self.tree.pack(side="left", fill="both", expand=True)
+
+        scroll = ttk.Scrollbar(frame_list, orient="vertical", command=self.tree.yview)
+        scroll.pack(side="right", fill="y")
+        self.tree.configure(yscrollcommand=scroll.set)
+
+        # Кнопка удаления
+        btn_delete = tk.Button(frame_list, text="🗑 Удалить выбранную задачу", command=self.delete_task)
+        btn_delete.pack(pady=5)
+
+        # История генерации
+        frame_history = tk.LabelFrame(self.root, text="История генераций (сессия)", padx=10, pady=10)
+        frame_history.pack(pady=5, padx=10, fill="both", expand=True)
+
+        self.listbox_history = tk.Listbox(frame_history, height=5)
+        self.listbox_history.pack(fill="both", expand=True)
+
+    def add_task(self):
+        task_name = self.entry_task.get()
+        category = self.category_var.get()
+        if self.manager.add_task(task_name, category):
+            self.entry_task.delete(0, tk.END)
+            self.refresh_task_list()
+            messagebox.showinfo("Успех", "Задача добавлена!")
+        else:
+            messagebox.showerror("Ошибка", "Название задачи не может быть пустым!")
+
+    def delete_task(self):
+        selected = self.tree.selection()
+        if not selected:
+            messagebox.showwarning("Предупреждение", "Выберите задачу для удаления")
+            return
+        index = int(self.tree.item(selected[0])["text"].split(".")[0]) - 1
+        self.manager.delete_task(index)
+        self.refresh_task_list()
+
+    def refresh_task_list(self):
+        for item in self.tree.get_children():
+            self.tree.delete(item)
+        category = self.filter_var.get()
+        filtered = self.manager.filter_by_category(category)
+        for idx, task in enumerate(filtered, start=1):
+            self.tree.insert("", "end", text=f"{idx}. {task['name']}", values=(task['category'],))
+
+    def generate_task(self):
+        task = self.manager.get_random_task()
+        if task is None:
+            messagebox.showerror("Ошибка", "Нет доступных задач. Добавьте хотя бы одну!")
+            return
+        self.lbl_result.config(text=f"✅ Ваша задача: {task['name']} (Категория: {task['category']})")
+        self.history.append(f"{task['name']} [{task['category']}]")
+        self.update_history_list()
+
+    def update_history_list(self):
+        self.listbox_history.delete(0, tk.END)
+        for item in reversed(self.history[-10:]):  # показываем последние 10
+            self.listbox_history.insert(tk.END, item)
+
+if __name__ == "__main__":
+    root = tk.Tk()
+    app = RandomTaskApp(root)
+    root.mainloop()
+3. Файл tests.py (тестирование)
+python
+import unittest
+import os
+import json
+from task_manager import TaskManager
+
+class TestTaskManager(unittest.TestCase):
+    def setUp(self):
+        self.test_file = "test_tasks.json"
+        self.manager = TaskManager(self.test_file)
+
+    def tearDown(self):
+        if os.path.exists(self.test_file):
+            os.remove(self.test_file)
+
+    # Позитивный тест
+    def test_add_valid_task(self):
+        result = self.manager.add_task("Сделать зарядку", "Спорт")
+        self.assertTrue(result)
+        self.assertEqual(len(self.manager.get_all_tasks()), 1)
+
+    # Негативный тест (пустая строка)
+    def test_add_empty_task(self):
+        result = self.manager.add_task("   ", "Работа")
+        self.assertFalse(result)
+        self.assertEqual(len(self.manager.get_all_tasks()), 0)
+
+    # Граничный случай (очень длинное название)
+    def test_add_long_task(self):
+        long_name = "A" * 1000
+        result = self.manager.add_task(long_name, "Учёба")
+        self.assertTrue(result)
+        self.assertEqual(self.manager.get_all_tasks()[0]["name"], long_name)
+
+    def test_filter_by_category(self):
+        self.manager.add_task("Читать книгу", "Учёба")
+        self.manager.add_task("Бег", "Спорт")
+        filtered = self.manager.filter_by_category("Спорт")
+        self.assertEqual(len(filtered), 1)
+        self.assertEqual(filtered[0]["category"], "Спорт")
+
+    def test_random_task(self):
+        self.manager.add_task("Только одна", "Работа")
+        task = self.manager.get_random_task()
+        self.assertIsNotNone(task)
+        self.assertEqual(task["name"], "Только одна")
+
+    def test_random_empty(self):
+        self.manager = TaskManager(self.test_file)
+        task = self.manager.get_random_task()
+        self.assertIsNone(task)
+
+    def test_delete_task(self):
+        self.manager.add_task("Удалить меня", "Работа")
+        self.manager.delete_task(0)
+        self.assertEqual(len(self.manager.get_all_tasks()), 0)
+
+    def test_save_and_load(self):
+        self.manager.add_task("Сохранить", "Работа")
+        new_manager = TaskManager(self.test_file)
+        self.assertEqual(len(new_manager.get_all_tasks()), 1)
+
+if __name__ == "__main__":
+    unittest.main()
+4. Файл .gitignore
+text
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+tasks.json
+*.db
+.DS_Store
+*.log
+venv/
+env/
+.env
+.idea/
+.vscode/
+5. Файл README.md
+markdown
+# Random Task Generator
+
+**Автор:** Илья Гильманов (замените на своё имя)
+
+## Описание
+
+Random Task Generator — это графическое приложение на Python (tkinter), которое помогает выбирать случайные задачи из списка. Оно подходит для тех, кто не может решить, чем заняться: учёба, спорт или работа.
+
+### Возможности
+- Добавление новых задач с указанием категории.
+- Генерация случайной задачи.
+- Фильтрация задач по категориям.
+- История сгенерированных задач за сессию.
+- Сохранение и загрузка задач из JSON-файла.
+- Удаление задач.
+- Валидация ввода (пустые строки запрещены).
+
+Запустите приложение:
+
+bash
+python main.py
+
+
+Использование
+Добавить задачу: введите название, выберите категорию, нажмите «Добавить».
+
+Сгенерировать задачу: нажмите «Сгенерировать задачу» — появится случайная задача и добавится в историю.
+
+Фильтрация: выберите категорию в фильтре и нажмите «Применить».
+
+Удалить задачу: выделите задачу в списке и нажмите «Удалить».
+
+Все изменения автоматически сохраняются в tasks.json.
+
+Примеры использования
+Пример 1: Генерация задачи
+Добавляем: «Прочитать статью», категория «Учёба»
+
+Добавляем: «Отжаться 10 раз», категория «Спорт»
+
+Нажимаем «Сгенерировать задачу» → выводится одна из двух.
+
+Пример 2: Фильтрация
+Добавляем задачи разных категорий.
+
+Выбираем фильтр «Спорт» → видны только спортивные задачи.
+
+Пример 3: Валидация
+Пытаемся добавить пустую задачу → появляется ошибка.
+
+Тестирование
+Для запуска тестов выполните:
+
+bash
+python tests.py
+Тесты проверяют:
+
+добавление валидных/невалидных задач,
+
+фильтрацию,
+
+удаление,
+
+сохранение/загрузку JSON,
+
+граничные случаи (длинные строки).
+
+Структура проекта
+main.py — GUI интерфейс.
+
+task_manager.py — бизнес-логика и работа с JSON.
+
+tests.py — юнит-тесты.
+
+tasks.json — файл с задачами (создаётся автоматически).
+
+Системные требования
+Python 3.6+
+
+Стандартные библиотеки (tkinter, json, random, os, unittest)
